@@ -1,127 +1,134 @@
 # OfficeSpeak AI
 
-Rewrite messages for Slack, email, meetings, and performance reviews while preserving your intent. Pick a voice (Professional, Assertive, Diplomatic, Executive, HR, Technical, Passive-aggressive), stack adjustments (more to the point, less snarky, bullet points, easier to understand…), and get back a channel-appropriate rewrite with a redline explaining every change, before/after scoring, and a reverse mode that decodes corporate-speak into plain English.
+A workplace communication assistant that rewrites messages for a chosen audience, tone, and channel while preserving the sender's intent — with an itemized explanation of each change and reproducible quality metrics.
+
+**Live:** https://officespeak.onrender.com/ · **API docs:** https://officespeak.onrender.com/docs
+
+Built with React, FastAPI, Google Gemini, and PostgreSQL; containerized with Docker and deployed on Render.
+
+> The live instance runs on a free tier that suspends when idle. The first request after a period of inactivity takes roughly 30 seconds while the service resumes; subsequent requests are fast.
+
+---
+
+## Overview
+
+Given a casual or unpolished message, OfficeSpeak produces a rewrite adapted to a selected voice (e.g. Professional, Diplomatic, Executive) and channel (Chat, Email, in person, performance review, client call). Each result includes a redline of what changed and why, and a before/after score card covering readability, corporate-jargon density, and professionalism.
+
+The design goal was not "make text sound corporate" — a well-worn premise — but to treat the surrounding problems seriously: preserving the sender's actual intent, adapting register to context, explaining the reasoning behind each edit, and measuring the output with methods that are defensible rather than decorative.
+
+---
+
+## Features
+
+- **Seven voices** — Professional, Assertive, Diplomatic, Executive, HR, Technical, and Passive-aggressive — each a distinct register rather than a single tone axis.
+- **Stackable adjustments** — modifiers such as *more concise, more polite, less emotional, easier to understand, bullet points,* or *grammar-only* can be layered onto any voice.
+- **Channel awareness** — the same message is rewritten differently for chat, email, spoken conversation, a performance review, or a client call; spoken channels avoid written artifacts like salutations and sign-offs.
+- **Redline explanations** — every change is itemized as `original → replacement` with a one-line rationale.
+- **Reverse mode** — translates corporate-speak back into plain English, with a concise reading of the underlying message.
+- **Compare voices** — renders one message across all seven voices in a single request.
+- **Refinement loop** — iterative revisions (shorter, softer, more direct, or a free-text instruction) operate on the previous output and re-score the result.
+- **Intent boundaries** — messages with no professional equivalent are identified as such rather than rewritten into fabricated content.
+- **Analytics** — session and persistent server-side metrics: request volume, voice and channel distribution, average professionalism lift, most-rewritten phrases, token usage, per-request cost, and latency.
+
+---
+
+## Measurement methodology
+
+The three quality scores are computed by different means depending on whether the underlying property has a well-defined formula. This is a deliberate departure from the common pattern of asking a language model to score its own output, which is neither reproducible nor independently meaningful.
+
+| Metric | Method | Deterministic |
+|---|---|---|
+| Readability | Flesch Reading Ease, from syllable, word, and sentence counts | Yes |
+| Buzzword density | Matched against a 138-entry corporate-jargon lexicon, longest phrases resolved first | Yes |
+| Professionalism | Language-model judgment; register and appropriateness have no closed-form definition | No — and labeled as such in the interface |
+
+The two deterministic metrics are implemented identically in Python (backend) and JavaScript (client), with tests asserting that both implementations produce the same values. The interface distinguishes measured scores from model-judged ones rather than presenting all three as equivalent.
+
+---
 
 ## Architecture
 
 ```
-React (Vite)
-    │  POST /api/translate  {text, mode, tone, context, modifiers, compare}
-    ▼
-FastAPI
-    │── prompts.py     versioned prompt templates (strict-JSON contracts)
-    │── llm.py         provider-agnostic LLM layer (Gemini free tier by
-    │                  default, Anthropic optional) + token & cost accounting
-    │── models.py      SQLAlchemy → SQLite (dev) / Postgres (prod)
-    │── analytics.py   aggregates for the dashboard
-    ▼
-Analytics: tone/channel distribution, avg professionalism lift,
-top rewritten phrases, cost per request, token usage, latency, feedback
+┌─────────────┐   POST /api/translate     ┌──────────────────────────────┐
+│   React     │  {text, voice, channel,   │           FastAPI            │
+│   (Vite)    │───adjustments, mode}──────▶│                              │
+│             │                            │  prompts.py   versioned      │
+│  redline •  │◀───{rewrite, redline,──────│               templates      │
+│  scores  •  │      scores, meta}         │  llm.py       provider layer │
+│  analytics  │                            │               + retry/fallback│
+└─────────────┘                            │  metrics.py   deterministic  │
+                                           │               scoring        │
+                                           │  analytics.py aggregation    │
+                                           └──────────┬─────────┬─────────┘
+                                                      │         │
+                                              Google Gemini  PostgreSQL
+                                             (free tier)    (persistence
+                                                             + analytics)
 ```
 
-## Features
+**Stack:** React (Vite), FastAPI, SQLAlchemy, Google Gemini, PostgreSQL (SQLite for local development), Docker, Render, Neon Postgres.
 
-- **Forward mode** — casual → corporate for a chosen channel (Slack, Email, Teams, In person, Performance review, Client call) and voice, with stackable adjustments. Spoken channels (In person, Client call) produce sentences you could actually say out loud — no sign-offs or written formatting.
-- **Intent protection** — the prompt hard-codes direction-of-criticism preservation: "you are too stupid to explain things to" stays criticism of the *other* person's comprehension (diplomatically), never gets flipped into the sender's own shortcoming.
-- **Redline explanations** — every rewrite lists `casual phrase → replacement` with a one-line reason.
-- **Before/after scoring** — buzzword density, readability, professionalism scored for both the original and the rewrite; the UI shows the lift.
-- **Reverse mode** — corporate → plain English, with a decoder ring and a cynical subtext line.
-- **Compare all voices** — one request returns all seven variants side by side.
-- **Refine loop** — not happy with a result? One-tap Shorter / Longer / Softer / More direct, or a free-text instruction ("mention the Friday deadline"); the model revises its own previous output, shows a redline of the revision, and re-scores it.
-- **Analytics** — session analytics in the UI plus persistent server analytics: request volume, tone/channel mix, average professionalism lift, most-rewritten phrases, total/average cost, tokens, latency, and thumbs feedback.
-- **Cost tracking** — every request stores `input_tokens`, `output_tokens`, and computed USD cost (prices configurable via env).
+A single Dockerfile builds the frontend and serves it through FastAPI from one origin, keeping the deployment to a single service without cross-origin configuration.
 
-## Quick start (local, SQLite)
+---
 
-```bash
-# 1. Backend
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-export GEMINI_API_KEY=AIza...            # free key: https://aistudio.google.com/apikey
-uvicorn app.main:app --reload            # http://localhost:8000  (docs at /docs)
+## Design and engineering notes
 
-# 2. Frontend (new terminal)
-cd frontend
-npm install
-npm run dev                              # http://localhost:5173, /api proxied to :8000
-```
+**Provider abstraction with model fallback.** The LLM layer dispatches on a provider setting (Gemini or Anthropic) and, when a model is retired upstream, walks a configurable fallback chain automatically. This proved necessary in practice when a default model was withdrawn for new API users ahead of its announced retirement; the abstraction contained the change to configuration rather than code.
 
-## Run everything with Docker (Postgres)
+**Latency instrumentation.** Each request records its own server-side latency. When response times became intermittently high, this made it straightforward to attribute the delay to a preview model's queueing behavior rather than application code, and to resolve it by moving to a stable model — reducing median latency from roughly 46 seconds to about 2.
 
-```bash
-cp .env.example .env    # put your GEMINI_API_KEY in .env
-docker compose up --build
-# frontend http://localhost:4173 · API http://localhost:8000 · Postgres persisted in a volume
-```
+**Defensive response parsing.** Language-model output is not guaranteed to be well-formed JSON. The parser repairs control characters within string values, locates the intended object boundary with a string-aware scan, and tolerates trailing commas, with a set of tests covering the observed failure modes.
 
-## Tests
+**Prompt design as correctness.** Several behaviors were specified and tested at the prompt level — for example, preserving the direction of criticism so that feedback about another party is not inadvertently reframed as the sender's own shortcoming, and correctly declining to rewrite messages that have no professional equivalent.
+
+**Transient-error handling.** Rate-limit and upstream-overload responses are retried with exponential backoff, while genuine client errors fail immediately; provider timeouts are bounded and treated as retryable.
+
+---
+
+## Testing
 
 ```bash
 cd backend && pytest
 ```
 
-Twelve tests cover the prompt templates (tone/context/modifier injection, JSON contracts) and the API (translate persistence, validation, feedback, analytics aggregation) with the LLM mocked — so the suite runs offline, free, and fast.
+The suite comprises 46 tests that run offline with the language model mocked, covering deterministic metrics with exact expected values, Python/JavaScript parity, prompt-template contracts, model-fallback behavior, transient-error retry logic, malformed-response repair, and API integration (persistence, validation, feedback, and analytics aggregation).
+
+---
+
+## Running locally
+
+```bash
+# Backend
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+export GEMINI_API_KEY=...          # free key: https://aistudio.google.com/apikey
+uvicorn app.main:app --reload      # http://localhost:8000
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev                        # http://localhost:5173
+```
+
+The full stack, including PostgreSQL, can also be run with Docker:
+
+```bash
+cp .env.example .env               # add GEMINI_API_KEY
+docker compose up --build
+```
+
+---
 
 ## API
 
-| Method | Path                     | Purpose                                        |
-| ------ | ------------------------ | ---------------------------------------------- |
-| POST   | `/api/translate`         | Rewrite/decode/compare; persists + returns meta |
-| POST   | `/api/feedback`          | Thumbs up/down on a translation                |
-| GET    | `/api/analytics/summary` | Aggregates for the dashboard                   |
-| GET    | `/api/analytics/recent`  | Recent requests                                |
-| GET    | `/health`                | Liveness + configured model                    |
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/translate` | Rewrite, decode, compare, or refine; persists the request and returns token, cost, and latency metadata |
+| `POST` | `/api/feedback` | Records feedback on a result |
+| `GET` | `/api/analytics/summary` | Aggregated analytics |
+| `GET` | `/api/analytics/recent` | Recent requests |
+| `GET` | `/health` | Service status and active model |
 
-Example:
-
-```bash
-curl -s localhost:8000/api/translate -H 'content-type: application/json' -d '{
-  "text": "no way I can finish this today",
-  "tone": "executive", "context": "email", "modifiers": ["concise"]
-}'
-```
-
-## Deployment
-
-### Option A — one service on Render (recommended, free)
-
-The root `Dockerfile` builds the React app and has FastAPI serve it, so the
-whole product lives at a single URL — no CORS, no split deploys.
-
-1. Push this repo to GitHub.
-2. Get a free Gemini key at https://aistudio.google.com/apikey.
-3. (Optional but recommended) create a free Postgres database at https://neon.tech and copy its connection string — SQLite works too, but Render's disk is wiped on every redeploy, so your analytics history would reset.
-4. On https://render.com: **New → Web Service → connect the repo**. Render detects the Dockerfile (or the included `render.yaml` blueprint).
-5. Set env vars: `GEMINI_API_KEY`, and `DATABASE_URL` if using Neon (use the `postgresql+psycopg2://...` form).
-6. Deploy. Your app is live at `https://<name>.onrender.com` — frontend at `/`, API docs at `/docs`, health at `/health`.
-
-Note: Render's free tier sleeps after inactivity; the first request after a while takes ~30s to wake. Fine for a portfolio, and the URL goes straight on your resume.
-
-### Option B — split deploy (Vercel frontend + Render backend)
-
-Better cold-start feel, since Vercel's static hosting never sleeps.
-
-1. Deploy only the backend on Render (root directory `backend`, its own Dockerfile), env vars as above, plus `CORS_ORIGINS=https://<your-app>.vercel.app`.
-2. In `frontend/index.html`, set `window.OFFICESPEAK_API = "https://<your-backend>.onrender.com"`.
-3. On Vercel: import the repo, set root directory to `frontend`, framework Vite. Deploy.
-
-### Option C — Chrome extension (a v2, not a starting point)
-
-An extension is a *client*: it still needs the hosted backend from Option A/B. Once that exists, the extension is a Manifest V3 popup (or a right-click "rewrite selection" context menu) that POSTs the selected text to your `/api/translate` and shows the rewrite. It's a great follow-up feature — deploy the web app first so there's an API to point it at.
-
-## Switching or adding LLM providers
-
-`app/llm.py` is a thin provider layer: `complete()` dispatches on `LLM_PROVIDER`.
-
-- **Gemini (default)** — free tier via Google AI Studio; JSON output is enforced with `responseMimeType: application/json`, and cost defaults to $0.
-- **Anthropic** — set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`.
-- **Grok / others** — xAI's API is OpenAI-compatible but **not free**; adding it (or OpenAI, Mistral, etc.) is one new `_provider()` function returning `(parsed_json, meta)`.
-
-## Design decisions worth mentioning in an interview
-
-- Voice is single-select but adjustments are multi-select — mirrors how people actually think ("executive, but shorter, as bullets") and avoids a 15-way tone dropdown.
-- Prompts demand strict JSON and are unit-tested as templates; parsing is defensive (fence stripping, brace slicing) with a 502 surfaced on model misbehavior.
-- Scoring both the input and the output turns a gimmick metric into a real one: professionalism *lift* per request, aggregated over time.
-- Cost per request is computed at write time from token usage, so the analytics dashboard doubles as an LLM cost monitor.
-- The LLM layer is provider-agnostic behind one function signature, so swapping Gemini for Anthropic (or adding Grok/OpenAI) touches zero routes, models, or prompts.
+Interactive documentation is generated at [`/docs`](https://officespeak.onrender.com/docs).
