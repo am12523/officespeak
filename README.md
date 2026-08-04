@@ -1,6 +1,6 @@
 # OfficeSpeak AI
 
-A workplace communication assistant that rewrites messages for a chosen audience, tone, and channel while preserving the sender's intent — with an itemized explanation of each change and reproducible quality metrics.
+A workplace communication assistant that rewrites messages for a chosen audience, tone, and channel while preserving the sender's intent ( with an itemized explanation of each change and reproducible quality metrics).
 
 **Live:** https://officespeak.onrender.com/ · **API docs:** https://officespeak.onrender.com/docs
 
@@ -12,23 +12,23 @@ Built with React, FastAPI, Google Gemini, and PostgreSQL; containerized with Doc
 
 ## Overview
 
-Given a casual or unpolished message, OfficeSpeak produces a rewrite adapted to a selected voice (e.g. Professional, Diplomatic, Executive) and channel (Chat, Email, in person, performance review, client call). Each result includes a redline of what changed and why, and a before/after score card covering readability, corporate-jargon density, and professionalism.
+Given a casual or unpolished message, OfficeSpeak produces a rewrite adapted to a selected voice (e.x. Professional, Diplomatic, Executive) and channel (Chat, Email, in person, performance review, client call). Each result includes a redline of what changed and why, and a before/after score card covering readability, corporate-jargon density, and professionalism.
 
-The design goal was not "make text sound corporate" — a well-worn premise — but to treat the surrounding problems seriously: preserving the sender's actual intent, adapting register to context, explaining the reasoning behind each edit, and measuring the output with methods that are defensible rather than decorative.
+The design goal was not just to "make text sound corporate" — a well-worn premise — but to treat the surrounding problems seriously: preserving the sender's actual intent, adapting register to context, explaining the reasoning behind each edit, and measuring the output with methods that are defensible rather than decorative.
 
 ---
 
 ## Features
 
-- **Seven voices** — Professional, Assertive, Diplomatic, Executive, HR, Technical, and Passive-aggressive — each a distinct register rather than a single tone axis.
-- **Stackable adjustments** — modifiers such as *more concise, more polite, less emotional, easier to understand, bullet points,* or *grammar-only* can be layered onto any voice.
-- **Channel awareness** — the same message is rewritten differently for chat, email, spoken conversation, a performance review, or a client call; spoken channels avoid written artifacts like salutations and sign-offs.
-- **Redline explanations** — every change is itemized as `original → replacement` with a one-line rationale.
-- **Reverse mode** — translates corporate-speak back into plain English, with a concise reading of the underlying message.
-- **Compare voices** — renders one message across all seven voices in a single request.
-- **Refinement loop** — iterative revisions (shorter, softer, more direct, or a free-text instruction) operate on the previous output and re-score the result.
-- **Intent boundaries** — messages with no professional equivalent are identified as such rather than rewritten into fabricated content.
-- **Analytics** — session and persistent server-side metrics: request volume, voice and channel distribution, average professionalism lift, most-rewritten phrases, token usage, per-request cost, and latency.
+- **Seven voices**: Professional, Assertive, Diplomatic, Executive, HR, Technical, and Passive-aggressive — each a distinct register rather than a single tone axis.
+- **Stackable adjustments**: Modifiers such as *more concise, more polite, less emotional, easier to understand, bullet points,* or *grammar-only* can be layered onto any voice.
+- **Channel awareness**: The same message is rewritten differently for chat, email, spoken conversation, a performance review, or a client call; spoken channels avoid written artifacts like salutations and sign-offs.
+- **Redline explanations**: Every change is itemized as `original → replacement` with a one-line rationale.
+- **Reverse mode**: Translates corporate-speak back into plain English, with a concise reading of the underlying message.
+- **Compare voices**: Renders one message across all seven voices in a single request.
+- **Refinement loop**: Iterative revisions (shorter, softer, more direct, or a free-text instruction) operate on the previous output and re-score the result.
+- **Intent boundaries**: Messages with no professional equivalent are identified as such rather than rewritten into fabricated content.
+- **Analytics**: Session and persistent server-side metrics: request volume, voice and channel distribution, average professionalism lift, most-rewritten phrases, token usage, per-request cost, and latency.
 
 ---
 
@@ -40,7 +40,7 @@ The three quality scores are computed by different means depending on whether th
 |---|---|---|
 | Readability | Flesch Reading Ease, from syllable, word, and sentence counts | Yes |
 | Buzzword density | Matched against a 138-entry corporate-jargon lexicon, longest phrases resolved first | Yes |
-| Professionalism | Language-model judgment; register and appropriateness have no closed-form definition | No — and labeled as such in the interface |
+| Professionalism | Language-model judgment; register and appropriateness have no closed-form definition | No, and labeled as such in the interface |
 
 The two deterministic metrics are implemented identically in Python (backend) and JavaScript (client), with tests asserting that both implementations produce the same values. The interface distinguishes measured scores from model-judged ones rather than presenting all three as equivalent.
 
