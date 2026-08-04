@@ -106,16 +106,8 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     { "from": "phrase in the current version", "to": "the revised phrasing", "reason": "one short sentence on how this serves the instruction" }
   ],
-  "scores_before": {
-    "buzzword_density": <0-100 for the CURRENT version>,
-    "readability": <0-100 for the CURRENT version>,
-    "professionalism": <0-100 for the CURRENT version>
-  },
-  "scores_after": {
-    "buzzword_density": <0-100 for YOUR revision>,
-    "readability": <0-100 for YOUR revision>,
-    "professionalism": <0-100 for YOUR revision>
-  }
+  "scores_before": { "professionalism": <0-100 for the CURRENT version> },
+  "scores_after": { "professionalism": <0-100 for YOUR revision> }
 }
 Include 1-4 items in "changes". Numbers must be integers.`;
   }
@@ -135,11 +127,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     { "from": "corporate phrase quoted from the input", "to": "what it really means", "reason": "why companies phrase it this way" }
   ],
-  "scores_before": {
-    "buzzword_density": <0-100, how much of the INPUT is buzzwords/filler>,
-    "readability": <0-100, how easy the INPUT is to genuinely understand>,
-    "professionalism": <0-100, surface-level polish of the INPUT>
-  }
+  "scores_before": { "professionalism": <0-100, surface-level polish of the INPUT> }
 }
 Include 2-5 items in "changes". Numbers must be integers.`;
   }
@@ -193,19 +181,95 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     { "from": "casual word or phrase from the input", "to": "the replacement used", "reason": "one short sentence on why this wording works better" }
   ],
-  "scores_before": {
-    "buzzword_density": <0-100 for the ORIGINAL input>,
-    "readability": <0-100 for the ORIGINAL input>,
-    "professionalism": <0-100 for the ORIGINAL input>
-  },
-  "scores_after": {
-    "buzzword_density": <0-100 for YOUR rewrite; lower is cleaner>,
-    "readability": <0-100 for YOUR rewrite>,
-    "professionalism": <0-100 for YOUR rewrite>
-  }
+  "scores_before": { "professionalism": <0-100 for the ORIGINAL input> },
+  "scores_after": { "professionalism": <0-100 for YOUR rewrite> }
 }
 Include 2-5 items in "changes". Numbers must be integers.`;
 }
+
+/* ---------------- Deterministic metrics ----------------
+   Readability and buzzword density are COMPUTED, not asked of the model, so
+   the same text always scores the same. Mirrors backend/app/metrics.py.
+   Professionalism stays an LLM judgment — it has no closed-form definition. */
+
+const BUZZWORDS = [
+  "circle back", "touch base", "take this offline", "take it offline",
+  "low hanging fruit", "low-hanging fruit", "move the needle", "loop in",
+  "deep dive", "drill down", "boil the ocean", "run it up the flagpole",
+  "put a pin in it", "reinvent the wheel", "think outside the box",
+  "out of the box", "on the same page", "at the end of the day",
+  "per my last email", "going forward", "moving forward", "next steps",
+  "best practice", "best practices", "value add", "value-add",
+  "core competency", "mission critical", "mission-critical",
+  "thought leadership", "north star", "table stakes", "secret sauce",
+  "game changer", "game-changer", "heavy lifting", "hard stop",
+  "quick win", "in the weeds", "elephant in the room", "swim lane",
+  "tiger team", "level set", "close of business", "end of day",
+  "cross functional", "cross-functional", "walk the talk", "sea change",
+  "new normal", "no brainer", "no-brainer", "pain point", "pain points",
+  "touch point", "touch points", "white space", "wiggle room",
+  "organic growth", "paradigm shift", "win win", "win-win",
+  "synergy", "synergies", "synergize", "leverage", "leveraging", "leveraged",
+  "bandwidth", "alignment", "aligned", "actionable", "deliverable",
+  "deliverables", "stakeholder", "stakeholders", "touchpoint", "touchpoints",
+  "ecosystem", "granular", "holistic", "streamline", "streamlining",
+  "optimize", "optimizing", "robust", "scalable", "ideate", "socialize",
+  "cadence", "paradigm", "pivot", "disrupt", "disruptive", "unpack",
+  "operationalize", "incentivize", "monetize", "productize", "iterate",
+  "empower", "empowering", "proactive", "proactively", "seamless",
+  "seamlessly", "utilize", "utilizing", "wheelhouse", "workstream",
+  "workstreams", "roadmap", "pipeline", "visibility", "transparency",
+  "learnings", "mindshare", "rightsize", "right-size", "sunset", "siloed",
+  "silos", "cascade", "ping", "resonate", "impactful", "bleeding-edge",
+  "kpi", "kpis", "roi", "eod", "cob", "asap", "synergistic",
+];
+
+const wordsOf = (text) => (String(text).toLowerCase().match(/[a-z0-9']+/g) || []);
+
+function countSyllables(word) {
+  const w = word.toLowerCase().replace(/^'+|'+$/g, "");
+  if (!w) return 0;
+  let n = (w.match(/[aeiouy]+/g) || []).length;
+  if (w.endsWith("e") && !/(le|ee|ye)$/.test(w) && n > 1) n -= 1;
+  return Math.max(1, n);
+}
+
+function countSentences(text) {
+  const n = (String(text).trim().match(/[.!?]+(\s|$)/g) || []).length;
+  return Math.max(1, n);
+}
+
+function fleschReadingEase(text) {
+  const words = wordsOf(text);
+  if (!words.length) return 0;
+  const syllables = words.reduce((a, w) => a + countSyllables(w), 0);
+  const score =
+    206.835 - 1.015 * (words.length / countSentences(text)) - 84.6 * (syllables / words.length);
+  return Math.round(Math.max(0, Math.min(100, score)) * 10) / 10;
+}
+
+function buzzwordDensity(text) {
+  const words = wordsOf(text);
+  if (!words.length) return 0;
+  const flagged = new Array(words.length).fill(false);
+  const phrases = [...BUZZWORDS].sort((a, b) => b.split(" ").length - a.split(" ").length);
+  for (const phrase of phrases) {
+    const tokens = wordsOf(phrase);
+    if (!tokens.length || tokens.length > words.length) continue;
+    for (let i = 0; i <= words.length - tokens.length; i++) {
+      if (flagged.slice(i, i + tokens.length).some(Boolean)) continue;
+      if (tokens.every((t, k) => words[i + k] === t)) {
+        for (let j = i; j < i + tokens.length; j++) flagged[j] = true;
+      }
+    }
+  }
+  return Math.round((1000 * flagged.filter(Boolean).length) / words.length) / 10;
+}
+
+const scoreText = (text) => ({
+  readability: fleschReadingEase(text),
+  buzzword_density: buzzwordDensity(text),
+});
 
 /* ---------------- Robust JSON extraction ----------------
    Models occasionally emit literal newlines inside JSON string values
@@ -304,7 +368,7 @@ async function runTranslation(payload) {
 
 /* ---------------- Small UI pieces ---------------- */
 
-function ScoreBar({ label, value, delta, invert }) {
+function ScoreBar({ label, value, delta, invert, method }) {
   const v = Math.max(0, Math.min(100, Number(value) || 0));
   const good = invert ? v <= 40 : v >= 70;
   const mid = invert ? v <= 70 : v >= 40;
@@ -314,7 +378,10 @@ function ScoreBar({ label, value, delta, invert }) {
   return (
     <div className="os-score">
       <div className="os-score-top">
-        <span>{label}</span>
+        <span>
+          {label}
+          {method && <span className={"os-method os-method-" + method}>{method === "measured" ? "measured" : "AI-judged"}</span>}
+        </span>
         <span>
           {hasDelta && (
             <span className={"os-delta " + (improved ? "up" : "down")}>
@@ -426,12 +493,23 @@ export default function OfficeSpeakAI() {
         setVariants(parsed.variants);
         setResult(parsed.meta ? { metaOnly: true, meta: parsed.meta } : null);
       } else {
-        setResult({
-          ...parsed,
-          // Models sometimes emit the string "true" instead of a boolean.
-          untranslatable: parsed.untranslatable === true || parsed.untranslatable === "true",
-          _input: text,
-        });
+        const flagged = parsed.untranslatable === true || parsed.untranslatable === "true";
+        // Override the model's guesses with computed values (see scoreText).
+        // Backend does the same server-side; doing it here keeps the artifact
+        // and the deployed app numerically identical.
+        const scored = flagged
+          ? { ...parsed }
+          : {
+              ...parsed,
+              scores_before: { ...(parsed.scores_before || {}), ...scoreText(text) },
+              // Reverse mode grades the message you pasted, so only
+              // scores_before is recomputed there.
+              scores_after:
+                mode === "reverse"
+                  ? parsed.scores_after
+                  : { ...(parsed.scores_after || {}), ...scoreText(parsed.translation || "") },
+            };
+        setResult({ ...scored, untranslatable: flagged, _input: text });
         setRefineCustom("");
         setHistory((h) =>
           [
@@ -723,13 +801,13 @@ export default function OfficeSpeakAI() {
 
               {scoresAfter && !result.untranslatable && (
                 <div className="os-scores">
-                  <ScoreBar label="Buzzword density" value={scoresAfter.buzzword_density} delta={delta("buzzword_density")} invert />
-                  <ScoreBar label="Readability" value={scoresAfter.readability} delta={delta("readability")} />
-                  <ScoreBar label="Professionalism" value={scoresAfter.professionalism} delta={delta("professionalism")} />
+                  <ScoreBar label="Buzzword density" value={scoresAfter.buzzword_density} delta={delta("buzzword_density")} invert method="measured" />
+                  <ScoreBar label="Readability" value={scoresAfter.readability} delta={delta("readability")} method="measured" />
+                  <ScoreBar label="Professionalism" value={scoresAfter.professionalism} delta={delta("professionalism")} method="llm" />
                   <p className="os-hint">
                     {mode === "reverse"
                       ? "Scores describe the original message you pasted."
-                      : "▲▼ shows the change versus your original wording."}
+                      : "▲▼ shows the change versus your original wording. Readability is Flesch Reading Ease and buzzword density is lexicon-matched — both computed, so they're reproducible."}
                   </p>
                 </div>
               )}
@@ -1075,6 +1153,12 @@ const CSS = `
   font-family: 'IBM Plex Mono', monospace; font-size: 12px; margin-bottom: 4px;
 }
 .os-score-num { font-weight: 500; }
+.os-method {
+  margin-left: 8px; font-size: 9px; letter-spacing: 0.6px; text-transform: uppercase;
+  padding: 1px 5px; border: 1px solid var(--line); color: var(--ink-soft);
+}
+.os-method-measured { border-color: var(--approve); color: var(--approve); }
+.os-method-llm { border-color: var(--blue); color: var(--blue); }
 .os-delta { margin-right: 8px; font-size: 11px; }
 .os-delta.up { color: var(--approve); }
 .os-delta.down { color: var(--redline); }

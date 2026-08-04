@@ -76,3 +76,21 @@ def test_analytics_recent():
     rows = client.get("/api/analytics/recent?limit=5").json()
     assert len(rows) == 1
     assert rows[0]["input_text"] == "hello"
+
+
+def test_scores_are_overridden_with_deterministic_metrics():
+    """The LLM's readability/buzzword guesses must be replaced by computed
+    values, while its professionalism judgment is preserved."""
+    r = client.post(
+        "/api/translate",
+        json={"text": "We should circle back and leverage our synergy.", "tone": "professional"},
+    )
+    body = r.json()
+    # FAKE_RESULT claims readability 90/85 and buzzword 5/10 — all should be replaced
+    assert body["scores_before"]["buzzword_density"] == 50.0
+    assert body["scores_before"]["readability"] != 90
+    # professionalism comes from the model and is untouched
+    assert body["scores_before"]["professionalism"] == 30
+    assert body["scores_after"]["professionalism"] == 92
+    assert body["score_methods"]["professionalism"] == "llm"
+    assert body["score_methods"]["readability"] == "flesch_reading_ease"

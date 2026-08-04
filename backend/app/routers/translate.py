@@ -3,11 +3,41 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import llm, models, prompts
+from .. import llm, metrics, models, prompts
 from ..database import get_db
 from ..schemas import FeedbackRequest, TranslateRequest
 
 router = APIRouter(prefix="/api", tags=["translate"])
+
+
+def _apply_deterministic_scores(parsed: dict, input_text: str, output_text: str) -> None:
+    """Replace the model's guesses for readability and buzzword density with
+    computed values. Professionalism is left as the model's judgment — it has
+    no closed-form definition. Mutates `parsed` in place.
+
+    Skipped when nothing was translated (untranslatable inputs), since scoring
+    an explanatory notice against the user's original message is meaningless.
+    """
+    if parsed.get("untranslatable"):
+        parsed.pop("scores_before", None)
+        parsed.pop("scores_after", None)
+        return
+
+    before = parsed.get("scores_before") or {}
+    after = parsed.get("scores_after") or {}
+    before.update(metrics.score_text(input_text))
+    if output_text:
+        after.update(metrics.score_text(output_text))
+    # Preserve the model's professionalism call; default if it omitted one.
+    before.setdefault("professionalism", 0)
+    after.setdefault("professionalism", before["professionalism"])
+    parsed["scores_before"] = before
+    parsed["scores_after"] = after
+    parsed["score_methods"] = {
+        "readability": "flesch_reading_ease",
+        "buzzword_density": "lexicon",
+        "professionalism": "llm",
+    }
 
 
 @router.post("/translate")
@@ -24,6 +54,10 @@ async def translate(req: TranslateRequest, db: Session = Depends(get_db)):
     else:
         output_text = parsed.get("translation", "")
         tone = "decode" if req.mode == "reverse" else req.tone
+        # Reverse mode grades the pasted message, so no "after" scores.
+        _apply_deterministic_scores(
+            parsed, req.text, "" if req.mode == "reverse" else output_text
+        )
 
     row = models.Translation(
         mode=req.mode,

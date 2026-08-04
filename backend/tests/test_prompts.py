@@ -90,3 +90,43 @@ def test_dispatch_routes_refine_before_other_modes():
 def test_refine_spoken_context():
     p = prompts.build_refine("hey", "Hello there.", "shorter", "professional", "inperson", "forward")
     assert "SAID OUT LOUD" in p
+
+
+def test_sender_voice_rule_present():
+    p = prompts.build_forward("yo mama ugly", "professional", "chat", [])
+    assert "always spoken BY THE SENDER" in p
+    assert "never reposition the sender" in p.lower() or "Never" in p
+
+
+def test_no_intent_rule_and_untranslatable_contract():
+    p = prompts.build_forward("yo mama ugly", "professional", "chat", [])
+    assert "untranslatable" in p
+    assert "personal insult" in p
+    # blunt work criticism must NOT be swept into the flag
+    assert "WORK is translatable" in p
+
+
+def test_compare_prompt_has_no_intent_rule():
+    p = prompts.build_compare("yo mama ugly", "chat", [])
+    assert "no professional version" in p or "untranslatable" in p
+
+
+def test_untranslatable_placeholder_is_instruction_not_literal_false():
+    """A literal `false` in the schema gets copied verbatim by the model,
+    which silently disables the flag. It must be a conditional instruction."""
+    p = prompts.build_forward("yo mama ugly", "professional", "chat", [])
+    assert '"untranslatable": false' not in p
+    assert "true ONLY if rule 2b applies" in p
+
+
+def test_prompts_no_longer_request_computed_metrics():
+    """Readability and buzzword density are computed in metrics.py, so asking
+    the model for them wastes tokens and invites conflicting numbers."""
+    for p in (
+        prompts.build_forward("hi", "professional", "chat", []),
+        prompts.build_reverse("hi"),
+        prompts.build_refine("a", "b", "shorter", "professional", "chat", "forward"),
+    ):
+        assert "buzzword_density" not in p
+        assert "readability" not in p
+        assert "professionalism" in p

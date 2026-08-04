@@ -103,16 +103,8 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     {{ "from": "casual word or phrase from the input", "to": "the replacement used", "reason": "one short sentence on why this wording works better" }}
   ],
-  "scores_before": {{
-    "buzzword_density": <0-100 for the ORIGINAL input>,
-    "readability": <0-100 for the ORIGINAL input>,
-    "professionalism": <0-100 for the ORIGINAL input>
-  }},
-  "scores_after": {{
-    "buzzword_density": <0-100 for YOUR rewrite; lower is cleaner>,
-    "readability": <0-100 for YOUR rewrite>,
-    "professionalism": <0-100 for YOUR rewrite>
-  }}
+  "scores_before": {{ "professionalism": <0-100 for the ORIGINAL input> }},
+  "scores_after": {{ "professionalism": <0-100 for YOUR rewrite> }}
 }}
 Include 2-5 items in "changes". Numbers must be integers.'''
 
@@ -132,11 +124,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     {{ "from": "corporate phrase quoted from the input", "to": "what it really means", "reason": "why companies phrase it this way" }}
   ],
-  "scores_before": {{
-    "buzzword_density": <0-100, how much of the INPUT is buzzwords/filler>,
-    "readability": <0-100, how easy the INPUT is to genuinely understand>,
-    "professionalism": <0-100, surface-level polish of the INPUT>
-  }}
+  "scores_before": {{ "professionalism": <0-100, surface-level polish of the INPUT> }}
 }}
 Include 2-5 items in "changes". Numbers must be integers.'''
 
@@ -201,16 +189,8 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Every string valu
   "changes": [
     {{ "from": "phrase in the current version", "to": "the revised phrasing", "reason": "one short sentence on how this serves the instruction" }}
   ],
-  "scores_before": {{
-    "buzzword_density": <0-100 for the CURRENT version>,
-    "readability": <0-100 for the CURRENT version>,
-    "professionalism": <0-100 for the CURRENT version>
-  }},
-  "scores_after": {{
-    "buzzword_density": <0-100 for YOUR revision>,
-    "readability": <0-100 for YOUR revision>,
-    "professionalism": <0-100 for YOUR revision>
-  }}
+  "scores_before": {{ "professionalism": <0-100 for the CURRENT version> }},
+  "scores_after": {{ "professionalism": <0-100 for YOUR revision> }}
 }}
 Include 1-4 items in "changes". Numbers must be integers.'''
 
