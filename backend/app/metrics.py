@@ -10,6 +10,7 @@ Professionalism stays an LLM judgment: register, tone and workplace
 appropriateness have no accepted closed-form formula, and a wordlist would be a
 worse estimator than a language model.
 """
+import math
 import re
 
 # --- Corporate jargon lexicon ------------------------------------------------
@@ -49,6 +50,12 @@ BUZZWORDS = {
     "silos", "cascade", "ping", "resonate", "impactful", "bleeding-edge",
     "kpi", "kpis", "roi", "eod", "cob", "asap", "synergistic",
 }
+
+def _round1(x: float) -> float:
+    """One decimal, halves up. Python's round() sends 6.25 to 6.2 and JavaScript's
+    Math.round sends it to 6.3, which made the two versions disagree."""
+    return math.floor(x * 10 + 0.5) / 10
+
 
 _WORD_RE = re.compile(r"[a-z0-9']+")
 _SENTENCE_RE = re.compile(r"[.!?]+(?:\s|$)")
@@ -95,7 +102,7 @@ def flesch_reading_ease(text: str) -> float:
         - 1.015 * (len(words) / sentences)
         - 84.6 * (syllables / len(words))
     )
-    return round(max(0.0, min(100.0, score)), 1)
+    return _round1(max(0.0, min(100.0, score)))
 
 
 def buzzword_density(text: str) -> float:
@@ -122,7 +129,7 @@ def buzzword_density(text: str) -> float:
             if words[i : i + n] == tokens:
                 for j in range(i, i + n):
                     flagged[j] = True
-    return round(100.0 * sum(flagged) / len(words), 1)
+    return _round1(100.0 * sum(flagged) / len(words))
 
 
 def score_text(text: str) -> dict:

@@ -105,25 +105,36 @@ def _is_model_retired(err: "LLMError") -> bool:
     return "404" in msg and ("no longer available" in msg or "not found" in msg.lower())
 
 
+async def _post(url: str, headers: dict, body: dict) -> httpx.Response:
+    """POST with a timeout. Network failures become transient LLMErrors, so
+    complete() retries them and the user gets a readable 502, not a bare 500."""
+    try:
+        async with httpx.AsyncClient(timeout=config.LLM_TIMEOUT) as client:
+            return await client.post(url, headers=headers, json=body)
+    except httpx.TimeoutException as exc:
+        raise LLMError(f"No answer from the model within {config.LLM_TIMEOUT:g} seconds", transient=True) from exc
+    except httpx.TransportError as exc:
+        raise LLMError(f"Could not reach the model provider: {type(exc).__name__}", transient=True) from exc
+
+
 async def _gemini_once(model: str, prompt: str) -> tuple[dict, dict]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            url,
-            headers={"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "maxOutputTokens": config.MAX_TOKENS,
-                    # Force pure-JSON output — no markdown fences to strip.
-                    "responseMimeType": "application/json",
-                    # Gemini 3.x uses thinking_level (not the old thinking_budget,
-                    # which 400s). "minimal" cuts reasoning latency for rewrites.
-                    "thinkingConfig": {"thinkingLevel": config.GEMINI_THINKING_LEVEL},
-                },
+    resp = await _post(
+        url,
+        {"x-goog-api-key": config.GEMINI_API_KEY, "content-type": "application/json"},
+        {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": config.MAX_TOKENS,
+                # Ask for plain JSON, so there are no markdown fences to strip.
+                "responseMimeType": "application/json",
+                # Gemini 3.x takes thinking_level; the older thinking_budget returns a 400.
+                # "minimal" is enough for a rewrite and much faster.
+                "thinkingConfig": {"thinkingLevel": config.GEMINI_THINKING_LEVEL},
             },
-        )
+        },
+    )
     latency_ms = int((time.monotonic() - started) * 1000)
 
     if resp.status_code != 200:
@@ -181,20 +192,19 @@ async def _anthropic(prompt: str) -> tuple[dict, dict]:
         raise LLMError("ANTHROPIC_API_KEY is not set")
 
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={
-                "x-api-key": config.ANTHROPIC_API_KEY,
-                "anthropic-version": config.ANTHROPIC_VERSION,
-                "content-type": "application/json",
-            },
-            json={
-                "model": config.ANTHROPIC_MODEL,
-                "max_tokens": config.MAX_TOKENS,
-                "messages": [{"role": "user", "content": prompt}],
-            },
-        )
+    resp = await _post(
+        "https://api.anthropic.com/v1/messages",
+        {
+            "x-api-key": config.ANTHROPIC_API_KEY,
+            "anthropic-version": config.ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        },
+        {
+            "model": config.ANTHROPIC_MODEL,
+            "max_tokens": config.MAX_TOKENS,
+            "messages": [{"role": "user", "content": prompt}],
+        },
+    )
     latency_ms = int((time.monotonic() - started) * 1000)
 
     if resp.status_code != 200:

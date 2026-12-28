@@ -44,6 +44,8 @@ _default_out = "0" if LLM_PROVIDER == "gemini" else "15.0"
 PRICE_INPUT_PER_MTOK = float(os.getenv("PRICE_INPUT_PER_MTOK", _default_in))
 PRICE_OUTPUT_PER_MTOK = float(os.getenv("PRICE_OUTPUT_PER_MTOK", _default_out))
 
+LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "20"))
+
 # --- Transient-error retry (rate limits / overloads) -------------------------
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "3"))
 LLM_RETRY_BASE_DELAY = float(os.getenv("LLM_RETRY_BASE_DELAY", "1.0"))

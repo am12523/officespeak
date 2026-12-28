@@ -1,5 +1,4 @@
 import json
-from collections import Counter
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -31,25 +30,20 @@ def summary(db: Session = Depends(get_db)):
         .all()
     )
 
-    # Average professionalism lift and top rewritten phrases,
-    # computed over the most recent 500 forward translations.
+    # Average professionalism lift over the most recent 500 forward translations.
     recent = (
-        db.query(T.scores_before, T.scores_after, T.changes)
+        db.query(T.scores_before, T.scores_after)
         .filter(T.mode == "forward", T.tone != "compare")
         .order_by(T.id.desc())
         .limit(500)
         .all()
     )
-    lifts, phrases = [], Counter()
-    for before_s, after_s, changes_s in recent:
+    lifts = []
+    for before_s, after_s in recent:
         try:
             before, after = json.loads(before_s or "{}"), json.loads(after_s or "{}")
             if "professionalism" in before and "professionalism" in after:
                 lifts.append(float(after["professionalism"]) - float(before["professionalism"]))
-            for c in json.loads(changes_s or "[]"):
-                key = str(c.get("from", "")).lower().strip()
-                if key:
-                    phrases[key] += 1
         except (ValueError, TypeError):
             continue
 
@@ -67,13 +61,14 @@ def summary(db: Session = Depends(get_db)):
         "avg_professionalism_lift": round(sum(lifts) / len(lifts), 1) if lifts else None,
         "tone_distribution": {tone: n for tone, n in tone_rows},
         "context_distribution": {ctx: n for ctx, n in ctx_rows},
-        "top_rewritten_phrases": phrases.most_common(10),
         "feedback": {"up": fb_up, "down": fb_down},
     }
 
 
 @router.get("/recent")
 def recent(limit: int = 20, db: Session = Depends(get_db)):
+    """Recent requests without their text. This endpoint is public, and people
+    paste real messages into the app."""
     T = models.Translation
     rows = db.query(T).order_by(T.id.desc()).limit(min(limit, 100)).all()
     return [
@@ -83,8 +78,6 @@ def recent(limit: int = 20, db: Session = Depends(get_db)):
             "mode": r.mode,
             "tone": r.tone,
             "context": r.context,
-            "input_text": r.input_text,
-            "output_text": r.output_text,
             "cost_usd": r.cost_usd,
             "latency_ms": r.latency_ms,
             "feedback": r.feedback,

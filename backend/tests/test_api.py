@@ -4,6 +4,8 @@ os.environ["DATABASE_URL"] = "sqlite:///./test_officespeak.db"
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app import llm
 from app.database import Base, engine
@@ -68,14 +70,30 @@ def test_analytics_summary_aggregates():
     assert s["tone_distribution"]["executive"] == 3
     assert s["context_distribution"]["email"] == 3
     assert s["avg_professionalism_lift"] == 62.0
-    assert s["top_rewritten_phrases"][0][0] == "no way"
 
 
 def test_analytics_recent():
     client.post("/api/translate", json={"text": "hello"})
     rows = client.get("/api/analytics/recent?limit=5").json()
     assert len(rows) == 1
-    assert rows[0]["input_text"] == "hello"
+    assert rows[0]["tone"] == "professional"
+
+
+def test_public_analytics_never_contain_message_text():
+    client.post("/api/translate", json={"text": "my manager Priyanka is late again"})
+    for path in ("recent", "summary"):
+        body = client.get(f"/api/analytics/{path}").text
+        assert "Priyanka" not in body and "no way" not in body and FAKE_RESULT["translation"] not in body
+
+
+def test_rewrite_survives_a_failed_save(monkeypatch):
+    def broken_commit(self):
+        raise OperationalError("COMMIT", {}, Exception("SSL connection has been closed unexpectedly"))
+
+    monkeypatch.setattr(Session, "commit", broken_commit)
+    r = client.post("/api/translate", json={"text": "hey"})
+    assert r.status_code == 200
+    assert r.json()["translation"] == FAKE_RESULT["translation"] and r.json()["id"] is None
 
 
 def test_scores_are_overridden_with_deterministic_metrics():

@@ -1,6 +1,8 @@
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .. import llm, metrics, models, prompts
@@ -8,6 +10,7 @@ from ..database import get_db
 from ..schemas import FeedbackRequest, TranslateRequest
 
 router = APIRouter(prefix="/api", tags=["translate"])
+log = logging.getLogger("officespeak")
 
 
 def _apply_deterministic_scores(parsed: dict, input_text: str, output_text: str) -> None:
@@ -74,11 +77,19 @@ async def translate(req: TranslateRequest, db: Session = Depends(get_db)):
         cost_usd=meta["cost_usd"],
         latency_ms=meta["latency_ms"],
     )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
+    # The user already waited for the rewrite, so a database problem must not cost
+    # them the answer. They lose the feedback buttons and we lose one analytics row.
+    try:
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        row_id = row.id
+    except SQLAlchemyError:
+        db.rollback()
+        log.exception("could not save translation")
+        row_id = None
 
-    return {**parsed, "meta": meta, "id": row.id}
+    return {**parsed, "meta": meta, "id": row_id}
 
 
 @router.post("/feedback")
