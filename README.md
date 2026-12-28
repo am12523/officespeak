@@ -27,7 +27,7 @@ React, FastAPI, PostgreSQL and Google Gemini. One Docker container on Render, 51
 | Buzzword density | Match against 138 jargon phrases, longest first | Yes |
 | Professionalism | Model's opinion, labelled "AI-judged" on screen | No |
 
-**Criticism has to keep its direction.** An early prompt turned "you're bad at explaining this" into an apology from the sender. The prompt now has rules about who is saying what about whom, and tests check that those rules stay in it.
+**Criticism has to keep its direction.** Early versions sometimes flipped a complaint about someone else into the sender's own shortcoming. The prompt now has rules about who is saying what about whom, with a worked example, and tests check that those rules stay in it.
 
 **Model names expire.** Google withdrew my default model for new users. The app now tries a list of fallback models when it sees that specific error, and any other error surfaces right away.
 
